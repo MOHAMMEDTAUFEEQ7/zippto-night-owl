@@ -1,5 +1,18 @@
-import pandas as pd, streamlit as st
-st.set_page_config(page_title="Zippto Night Owl", layout="wide")
+import pandas as pd, streamlit as st, plotly.express as px
+
+NIGHT, DAY, GAIN, LOSS, INK = "#3D348B", "#E9A23B", "#14866D", "#C8443C", "#1B1B3A"
+st.set_page_config(page_title="Zippto Night Owl", page_icon="🌙", layout="wide")
+st.markdown("""<style>
+@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&display=swap');
+h1,h2,h3,p,label,.hero,[data-testid="stMetric"]{font-family:'Manrope',sans-serif}
+.hero{background:#1B1B3A;border-radius:14px;padding:28px 32px;margin-bottom:18px}
+.hero h1{color:#fff;font-size:2rem;margin:0 0 6px;padding:0}
+.hero p{color:#D5D4EE;margin:0;max-width:70ch}
+.hero .row{display:flex;gap:40px;flex-wrap:wrap;margin-top:20px}
+.hero b{display:block;font-size:1.8rem;font-weight:800}
+.hero span{color:#D5D4EE;font-size:.85rem}
+[data-testid="stMetric"]{background:#fff;border:1px solid #E3E4EF;border-radius:10px;padding:12px 14px}
+</style>""", unsafe_allow_html=True)
 
 @st.cache_data
 def load():
@@ -7,74 +20,113 @@ def load():
     d["week"] = (d.ts - pd.Timestamp("2026-08-03")).dt.days // 7 + 1
     h = d.ts.dt.hour // 4 * 4
     d["hour_band"] = h.map(lambda x: f"{x:02d}-{x+4:02d}")
+    d["period"] = (d.ts.dt.hour < 4).map({True: "Night", False: "Day"})
     d["margin"] = d.cm_pre_store - d.store_cost
     return d
 
 d = load()
-st.title("Zippto Night Owl")
-st.caption("Cleaned, delivered orders. Times in IST. Night is 00:00 to 04:00. Launch was week 9 (28 Sep 2026).")
+since = d[d.week >= 9]
+nm = since[since.period == "Night"].margin.mean()
+dm = since[since.period == "Day"].margin.mean()
+st.markdown(f"""<div class="hero"><h1>Night delivery is losing money</h1>
+<p>End free night delivery, then trial paid nights with fewer stores where demand is low.</p>
+<div class="row">
+<div><b style="color:#FF8A80">₹{nm:,.2f}</b><span>margin per night order</span></div>
+<div><b style="color:#6FE0C2">₹{dm:,.2f}</b><span>margin per day order</span></div>
+<div><b style="color:#FFC56B">37% to 0%</b><span>free-delivery lift, week 1 to week 8</span></div>
+</div></div>""", unsafe_allow_html=True)
+
 f = st.sidebar
-city = f.multiselect("City", sorted(d.city.unique()))
-band = f.multiselect("Hour band", sorted(d.hour_band.unique()))
-w1, w2 = f.slider("Week", 1, 16, (9, 16))
-grp = f.multiselect("Experiment group (assigned at week 9)", ["free_delivery", "control"])
+f.header("Filters")
+city = f.multiselect("City", sorted(d.city.unique()), placeholder="All cities")
+band = f.multiselect("Hour band", sorted(d.hour_band.unique()), placeholder="All hours")
+w1, w2 = f.slider("Week (night launch is week 9)", 1, 16, (9, 16))
+grp = f.multiselect("Experiment group", ["free_delivery", "control"], placeholder="Both groups")
 x = d[d.week.between(w1, w2)]
 if city: x = x[x.city.isin(city)]
 if band: x = x[x.hour_band.isin(band)]
 if grp: x = x[x.experiment_group.isin(grp)]
-if x.empty:
-    st.info("No orders match these filters.")
-    st.stop()
 
 def summary(g):
-    per_cust = g.groupby("customer_id").size()
-    return {"Orders": len(g), "GMV (INR)": g.gmv.sum(), "AOV (INR)": g.gmv.mean(),
-            "Margin/order (INR)": g.margin.mean(), "Repeat rate %": 100 * (per_cust >= 2).mean(),
+    n = g.groupby("customer_id").size()
+    return {"Orders": len(g), "GMV (₹)": g.gmv.sum(), "AOV (₹)": g.gmv.mean(),
+            "Margin per order (₹)": g.margin.mean(), "Repeat rate %": 100 * (n >= 2).mean(),
             "On-time %": 100 * g.on_time.mean()}
 
-for col, (name, v) in zip(st.columns(6), summary(x).items()):
-    col.metric(name, f"{v:,.0f}" if name in ("Orders", "GMV (INR)") else f"{v:,.2f}")
-st.caption("Margin excludes refunds and includes night store cost. Repeat rate: customers with 2+ orders within the current filters.")
+def table(data, col):
+    return pd.DataFrame({k: summary(g) for k, g in data.groupby(col)}).T.round(2)
 
-def table(col):
-    return pd.DataFrame({k: summary(g) for k, g in x.groupby(col)}).T.round(2)
+def show(fig, title):
+    fig.update_layout(title=title, paper_bgcolor="#fff", plot_bgcolor="#fff", font_color=INK,
+                      font_family="Manrope", legend_title_text="", margin=dict(l=10, r=10, t=55, b=10))
+    fig.update_yaxes(gridcolor="#ECEDF5")
+    st.plotly_chart(fig, theme=None)
 
-metric = st.selectbox("Chart metric", list(summary(x)))
-for title, col in [("By week", "week"), ("By hour band", "hour_band"), ("By city", "city")]:
-    st.subheader(title)
-    t = table(col)
-    st.bar_chart(t[metric])
-    st.dataframe(t)
+over, test, sim, drill = st.tabs(["Overview", "Free-delivery test", "Break-even simulator", "Drill down"])
 
-st.subheader("Drill down: city to store to orders")
-c = st.selectbox("Choose a city", sorted(x.city.unique()))
-xc = x[x.city == c]
-x_all, x = x, xc
-st.dataframe(table("store_id"))
-s = st.selectbox("Choose a store", sorted(xc.store_id.unique()))
-st.dataframe(xc[xc.store_id == s].sort_values("ts", ascending=False)
-             [["order_id", "ts", "gmv", "discount", "delivery_fee", "refund", "margin", "on_time"]].head(500),
-             hide_index=True)
+with over:
+    if x.empty:
+        st.info("No orders match these filters. Remove a filter in the sidebar.")
+    else:
+        for i, (name, v) in enumerate(summary(x).items()):
+            if i % 3 == 0: cols = st.columns(3)
+            cols[i % 3].metric(name, f"{v:,.0f}" if name in ("Orders", "GMV (₹)") else f"{v:,.2f}")
+        a, b = st.columns(2)
+        with a:
+            m = x.groupby(["city", "period"]).margin.mean().reset_index()
+            show(px.bar(m, x="city", y="margin", color="period", barmode="group", text_auto=".0f",
+                        color_discrete_map={"Night": NIGHT, "Day": DAY}), "Margin per order by city (₹)")
+        with b:
+            m = x.groupby("hour_band").margin.mean().reset_index()
+            fig = px.bar(m, x="hour_band", y="margin", text_auto=".0f")
+            fig.update_traces(marker_color=[LOSS if v < 0 else GAIN for v in m.margin])
+            show(fig, "Margin per order by hour (₹)")
+        m = x.groupby(["week", "period"]).size().reset_index(name="orders")
+        show(px.line(m, x="week", y="orders", color="period", markers=True,
+                     color_discrete_map={"Night": NIGHT, "Day": DAY}), "Orders per week")
+        st.caption("Margin excludes refunds and includes night store cost. Repeat rate is customers with 2+ orders within the filters.")
 
-st.divider()
-st.header("What would make nights work? Break-even simulator")
-st.caption("A scenario, not a forecast. It starts from 8 weeks of paid-delivery (control group) behaviour. "
-           "The effect of a new fee or fewer stores on demand was not tested, so you set it with the demand slider.")
-night = d[(d.ts >= "2026-09-28") & (d.ts.dt.hour < 4)]
-paid = night[night.experiment_group == "control"]
-per_user = night.experiment_group.value_counts()
-scale = (paid.shape[0] / 20902) / (len(night) / 42000)
-fee = st.slider("Night delivery fee (INR)", 0, 60, 25)
-keep = st.slider("Demand retained (%)", 50, 110, 100) / 100
-rows = []
-for c, g in night.groupby("city"):
-    stores = st.slider(f"{c}: night stores open", 0, 4, 4)
-    orders = len(g) * scale * keep if stores else 0
-    unit = paid[paid.city == c].cm_pre_store.mean() + fee - 25
-    cost = stores * 2300 * 56
-    need = 100 * keep * cost / (orders * unit) if orders and unit > 0 else None
-    rows.append({"City": c, "Stores": stores, "Night margin, 8 weeks (INR)": round(orders * unit - cost),
-                 "Demand needed to break even (%)": round(need) if need else None})
-t = pd.DataFrame(rows)
-st.metric("Total night margin, 8 weeks (INR)", f"{t['Night margin, 8 weeks (INR)'].sum():,.0f}")
-st.dataframe(t, hide_index=True)
+with test:
+    n = since[since.period == "Night"]
+    w = n.groupby(["week", "experiment_group"]).size().unstack()
+    free, ctl = w.free_delivery / 21098, w.control / 20902  # assigned users per group
+    lift = pd.DataFrame({"week": w.index - 8, "lift": 100 * (free / ctl - 1)})
+    fig = px.line(lift, x="week", y="lift", markers=True)
+    fig.update_traces(line_color=NIGHT, line_width=4, marker_size=10)
+    show(fig, "Free delivery: extra night orders per user, by week since launch (%)")
+    st.write("The extra orders faded away. Free delivery did not raise conversion or order value, "
+             "and total margin per user was ₹7.47 lower (95% CI ₹1.16 to ₹13.77). This tab ignores the sidebar filters.")
+
+with sim:
+    st.write("A scenario, not a forecast. It starts from paid-delivery behaviour over 8 weeks. "
+             "The effect of a new fee or fewer stores on demand was not tested.")
+    night = since[since.period == "Night"]
+    paid = night[night.experiment_group == "control"]
+    scale = (len(paid) / 20902) / (len(night) / 42000)
+    a, b = st.columns(2)
+    fee = a.slider("Night delivery fee (₹)", 0, 60, 25)
+    keep = b.slider("Demand retained (%)", 50, 110, 100) / 100
+    rows, cols = [], st.columns(4)
+    for col, (c, g) in zip(cols, night.groupby("city")):
+        stores = col.slider(f"{c} night stores", 0, 4, 4)
+        orders = len(g) * scale * keep if stores else 0
+        unit = paid[paid.city == c].cm_pre_store.mean() + fee - 25
+        rows.append({"city": c, "margin": orders * unit - stores * 2300 * 56})
+    t = pd.DataFrame(rows)
+    total = t.margin.sum()
+    st.metric("Total night margin over 8 weeks", f"{'-' if total < 0 else ''}₹{abs(total):,.0f}")
+    fig = px.bar(t, x="city", y="margin", text_auto=",.0f")
+    fig.update_traces(marker_color=[LOSS if v < 0 else GAIN for v in t.margin])
+    show(fig, "Night margin by city (₹)")
+
+with drill:
+    if x.empty:
+        st.info("No orders match these filters.")
+    else:
+        c = st.selectbox("City", sorted(x.city.unique()))
+        xc = x[x.city == c]
+        st.dataframe(table(xc, "store_id"))
+        s = st.selectbox("Store", sorted(xc.store_id.unique()))
+        st.dataframe(xc[xc.store_id == s].sort_values("ts", ascending=False)
+                     [["order_id", "ts", "gmv", "discount", "delivery_fee", "refund", "margin", "on_time"]].head(500),
+                     hide_index=True)
