@@ -63,9 +63,13 @@ def table(data, col):
     return pd.DataFrame({k: summary(g) for k, g in data.groupby(col)}).T.round(2)
 
 def show(fig, title):
-    fig.update_layout(title=title, paper_bgcolor="#fff", plot_bgcolor="#fff", font_color=INK,
-                      font_family="Manrope", legend_title_text="", margin=dict(l=10, r=10, t=55, b=10))
-    fig.update_yaxes(gridcolor="#ECEDF5")
+    fig.update_layout(template="plotly_white", title=dict(text=title, x=0, xref="paper"), height=460,
+                      paper_bgcolor="#fff", plot_bgcolor="#fff", font=dict(family="Arial", size=13, color=INK),
+                      legend=dict(title_text="", orientation="h", x=1, xanchor="right", y=1.02, yanchor="bottom"),
+                      margin=dict(l=90, r=40, t=90, b=90))
+    fig.update_xaxes(automargin=True, title_standoff=18)
+    fig.update_yaxes(automargin=True, title_standoff=18, gridcolor="#ECEDF5")
+    fig.update_traces(cliponaxis=False, selector=dict(type="bar"))
     st.plotly_chart(fig, theme=None)
 
 def money(v):
@@ -95,7 +99,7 @@ over, test, sim, drill = [st.container() for _ in range(4)]  # one long page
 
 with over:
     if True:
-        a, b = st.columns(2)
+        a, b = st.container(), st.container()
         with a:
             m = x.groupby(["city", "period"]).margin.mean().reset_index()
             show(px.bar(m, x="city", y="margin", color="period", barmode="group", text_auto=".0f",
