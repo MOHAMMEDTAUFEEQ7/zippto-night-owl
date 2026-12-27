@@ -11,6 +11,13 @@ h1,h2,h3,p,label,.hero,[data-testid="stMetric"]{font-family:'Manrope',sans-serif
 .hero .row{display:flex;gap:40px;flex-wrap:wrap;margin-top:20px}
 .hero b{display:block;font-size:1.8rem;font-weight:800}
 .hero span{color:#D5D4EE;font-size:.85rem}
+.hero .row{margin-top:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:22px}
+.hero b{color:#fff}
+.note{background:#E7E8EE;border-radius:12px;padding:18px 24px;margin-bottom:18px;font-family:'Manrope',sans-serif;color:#1B1B3A}
+.note h4{margin:0;padding:0;font-size:1.05rem}
+.note .row{display:flex;gap:36px;flex-wrap:wrap;margin-top:12px}
+.note b{display:block;font-size:1.2rem}
+.note span{font-size:.8rem;color:#55566E}
 [data-testid="stMetric"]{background:#fff;border:1px solid #E3E4EF;border-radius:10px;padding:12px 14px}
 </style>""", unsafe_allow_html=True)
 
@@ -28,14 +35,6 @@ d = load()
 since = d[d.week >= 9]
 nm = since[since.period == "Night"].margin.mean()
 dm = since[since.period == "Day"].margin.mean()
-st.markdown(f"""<div class="hero"><h1>Night delivery is losing money</h1>
-<p>End free night delivery, then trial paid nights with fewer stores where demand is low.</p>
-<div class="row">
-<div><b style="color:#FF8A80">₹{nm:,.2f}</b><span>margin per night order</span></div>
-<div><b style="color:#6FE0C2">₹{dm:,.2f}</b><span>margin per day order</span></div>
-<div><b style="color:#FFC56B">37% to 0%</b><span>free-delivery lift, week 1 to week 8</span></div>
-</div></div>""", unsafe_allow_html=True)
-
 f = st.sidebar
 f.header("Filters")
 city = f.multiselect("City", sorted(d.city.unique()), placeholder="All cities")
@@ -62,16 +61,33 @@ def show(fig, title):
     fig.update_yaxes(gridcolor="#ECEDF5")
     st.plotly_chart(fig, theme=None)
 
+def money(v):
+    return f"{'-' if v < 0 else ''}₹{abs(v):,.2f}"
+
+if x.empty:
+    st.info("No orders match these filters. Remove a filter in the sidebar.")
+    st.stop()
+
+k = summary(x)
+cards = "".join(
+    f"<div><b>{v:,.0f}</b><span>{n}</span></div>" if n in ("Orders", "GMV (₹)")
+    else f"<div><b>{v:,.2f}</b><span>{n}</span></div>" for n, v in k.items())
+st.markdown(f"""<div class="hero"><h1>Zippto Night Owl</h1>
+<p>Orders for the weeks and filters selected in the sidebar.</p>
+<div class="row">{cards}</div></div>""", unsafe_allow_html=True)
+
+st.markdown(f"""<div class="note"><h4>Night delivery is losing money</h4>
+<div>Suggested: end free night delivery, then trial paid nights with fewer stores where demand is low.</div>
+<div class="row">
+<div><b>{money(nm)}</b><span>margin per night order since launch</span></div>
+<div><b>{money(dm)}</b><span>margin per day order since launch</span></div>
+<div><b>37% to 0%</b><span>free-delivery lift, week 1 to week 8</span></div>
+</div></div>""", unsafe_allow_html=True)
+
 over, test, sim, drill = [st.container() for _ in range(4)]  # one long page
 
 with over:
-    st.header("Key numbers")
-    if x.empty:
-        st.info("No orders match these filters. Remove a filter in the sidebar.")
-    else:
-        for i, (name, v) in enumerate(summary(x).items()):
-            if i % 3 == 0: cols = st.columns(3)
-            cols[i % 3].metric(name, f"{v:,.0f}" if name in ("Orders", "GMV (₹)") else f"{v:,.2f}")
+    if True:
         a, b = st.columns(2)
         with a:
             m = x.groupby(["city", "period"]).margin.mean().reset_index()
