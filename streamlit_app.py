@@ -55,3 +55,26 @@ s = st.selectbox("Choose a store", sorted(xc.store_id.unique()))
 st.dataframe(xc[xc.store_id == s].sort_values("ts", ascending=False)
              [["order_id", "ts", "gmv", "discount", "delivery_fee", "refund", "margin", "on_time"]].head(500),
              hide_index=True)
+
+st.divider()
+st.header("What would make nights work? Break-even simulator")
+st.caption("A scenario, not a forecast. It starts from 8 weeks of paid-delivery (control group) behaviour. "
+           "The effect of a new fee or fewer stores on demand was not tested, so you set it with the demand slider.")
+night = d[(d.ts >= "2026-09-28") & (d.ts.dt.hour < 4)]
+paid = night[night.experiment_group == "control"]
+per_user = night.experiment_group.value_counts()
+scale = (paid.shape[0] / 20902) / (len(night) / 42000)
+fee = st.slider("Night delivery fee (INR)", 0, 60, 25)
+keep = st.slider("Demand retained (%)", 50, 110, 100) / 100
+rows = []
+for c, g in night.groupby("city"):
+    stores = st.slider(f"{c}: night stores open", 0, 4, 4)
+    orders = len(g) * scale * keep if stores else 0
+    unit = paid[paid.city == c].cm_pre_store.mean() + fee - 25
+    cost = stores * 2300 * 56
+    need = 100 * keep * cost / (orders * unit) if orders and unit > 0 else None
+    rows.append({"City": c, "Stores": stores, "Night margin, 8 weeks (INR)": round(orders * unit - cost),
+                 "Demand needed to break even (%)": round(need) if need else None})
+t = pd.DataFrame(rows)
+st.metric("Total night margin, 8 weeks (INR)", f"{t['Night margin, 8 weeks (INR)'].sum():,.0f}")
+st.dataframe(t, hide_index=True)
