@@ -62,9 +62,10 @@ def show(fig, title):
     fig.update_yaxes(gridcolor="#ECEDF5")
     st.plotly_chart(fig, theme=None)
 
-over, test, sim, drill = st.tabs(["Overview", "Free-delivery test", "Break-even simulator", "Drill down"])
+over, test, sim, drill = [st.container() for _ in range(4)]  # one long page
 
 with over:
+    st.header("Key numbers")
     if x.empty:
         st.info("No orders match these filters. Remove a filter in the sidebar.")
     else:
@@ -86,7 +87,19 @@ with over:
                      color_discrete_map={"Night": NIGHT, "Day": DAY}), "Orders per week")
         st.caption("Margin excludes refunds and includes night store cost. Repeat rate is customers with 2+ orders within the filters.")
 
+        st.header("Compare one number across week, hour and city")
+        labels = list(summary(x))
+        metric = st.selectbox("Choose the number to show in the three charts below", labels)
+        for title, col, color in [("week", "week", NIGHT), ("hour band", "hour_band", DAY), ("city", "city", GAIN)]:
+            t = table(x, col)
+            fig = px.bar(t, x=t.index.astype(str), y=metric)
+            fig.update_traces(marker_color=color)
+            fig.update_xaxes(title=title)
+            show(fig, f"{metric} by {title}")
+            st.dataframe(t)
+
 with test:
+    st.header("Free-delivery test")
     n = since[since.period == "Night"]
     w = n.groupby(["week", "experiment_group"]).size().unstack()
     free, ctl = w.free_delivery / 21098, w.control / 20902  # assigned users per group
@@ -95,9 +108,10 @@ with test:
     fig.update_traces(line_color=NIGHT, line_width=4, marker_size=10)
     show(fig, "Free delivery: extra night orders per user, by week since launch (%)")
     st.write("The extra orders faded away. Free delivery did not raise conversion or order value, "
-             "and total margin per user was ₹7.47 lower (95% CI ₹1.16 to ₹13.77). This tab ignores the sidebar filters.")
+             "and total margin per user was ₹7.47 lower (95% CI ₹1.16 to ₹13.77). This section ignores the sidebar filters.")
 
 with sim:
+    st.header("Break-even simulator")
     st.write("A scenario, not a forecast. It starts from paid-delivery behaviour over 8 weeks. "
              "The effect of a new fee or fewer stores on demand was not tested.")
     night = since[since.period == "Night"]
@@ -120,6 +134,7 @@ with sim:
     show(fig, "Night margin by city (₹)")
 
 with drill:
+    st.header("Drill down: city, store, orders")
     if x.empty:
         st.info("No orders match these filters.")
     else:
