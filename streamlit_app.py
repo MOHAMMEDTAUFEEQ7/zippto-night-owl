@@ -19,6 +19,13 @@ h1,h2,h3,p,label,.hero,[data-testid="stMetric"]{font-family:'Manrope',sans-serif
 .note b{display:block;font-size:1.2rem}
 .note span{font-size:.8rem;color:#55566E}
 [data-testid="stMetric"]{background:#fff;border:1px solid #E3E4EF;border-radius:10px;padding:12px 14px}
+.hero .row{grid-template-columns:repeat(3,1fr)}
+.note{padding:28px 32px;border-radius:14px}
+.note h4{font-size:1.5rem}
+.note .row{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;margin-top:20px}
+.note b{font-size:1.5rem}
+.note span{font-size:.85rem}
+@media(max-width:600px){.hero .row,.note .row{grid-template-columns:1fr}}
 </style>""", unsafe_allow_html=True)
 
 @st.cache_data
